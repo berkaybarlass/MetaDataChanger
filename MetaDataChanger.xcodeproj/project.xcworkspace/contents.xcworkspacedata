@@ -4,4 +4,10 @@
    <FileRef
       location = "self:">
    </FileRef>
+   <FileRef
+      location = "group:Localizable.xcstrings">
+   </FileRef>
+   <FileRef
+      location = "group:L10n.swift">
+   </FileRef>
 </Workspace>

@@ -56,9 +56,11 @@ struct MetadataView: View {
     // Cached preview image
     @State private var cachedPreviewImage: UIImage?
 
-    // Clipboard buffer for metadata copy/paste
-    @State private var clipboardMetaString: String = ""
-    @State private var hasCopiedMetaInApp: Bool = false
+    // Uygulama içi metadata panosu (singleton, 5 dk TTL)
+    private var metaClipboard: MetadataClipboard { MetadataClipboard.shared }
+    // Kalan süreyi göstermek için timer
+    @State private var clipboardRemainingSeconds: TimeInterval = 0
+    @State private var clipboardTimerTask: Task<Void, Never>? = nil
 
     @State private var hasUnsavedChanges = false
     @State private var isSaving = false
@@ -118,9 +120,8 @@ struct MetadataView: View {
                         HStack(spacing: 8) {
                             Button {
                                 copyAllMetadataToClipboard()
-                                hasCopiedMetaInApp = true
                             } label: {
-                                Label("Meta verilerini kopyala", systemImage: "doc.on.doc")
+                                Label(String(localized: "metadata.copy_all"), systemImage: "doc.on.doc")
                                     .font(.footnote)
                             }
                             .buttonStyle(.bordered)
@@ -128,17 +129,25 @@ struct MetadataView: View {
                             Button {
                                 pasteMetadataFromClipboard()
                             } label: {
-                                Label("Meta verilerini yapıştır", systemImage: "doc.on.clipboard")
-                                    .font(.footnote)
+                                VStack(spacing: 2) {
+                                    Label(String(localized: "metadata.paste_all"), systemImage: "doc.on.clipboard")
+                                        .font(.footnote)
+                                    if metaClipboard.hasValidContent && clipboardRemainingSeconds > 0 {
+                                        Text(remainingTimeLabel(clipboardRemainingSeconds))
+                                            .font(.system(size: 9, weight: .medium))
+                                            .foregroundColor(AppColors.accent)
+                                            .monospacedDigit()
+                                    }
+                                }
                             }
                             .buttonStyle(.bordered)
-                            .disabled(!hasCopiedMetaInApp)
-                            .opacity(hasCopiedMetaInApp ? 1 : 0.5)
+                            .disabled(!metaClipboard.hasValidContent)
+                            .opacity(metaClipboard.hasValidContent ? 1 : 0.4)
 
                             Button(role: .destructive) {
                                 showRemoveAllAlert = true
                             } label: {
-                                Label("Tüm meta verilerini kaldır", systemImage: "trash")
+                                Label(String(localized: "metadata.remove_all"), systemImage: "trash")
                                     .font(.footnote)
                             }
                             .buttonStyle(.borderedProminent)
@@ -179,7 +188,7 @@ struct MetadataView: View {
                     ProgressView()
                         .scaleEffect(1.5)
                         .tint(AppColors.accent)
-                    Text(isLoadingMetadata ? "Yükleniyor..." : "Kaydediliyor...")
+                    Text(isLoadingMetadata ? String(localized: "action.loading") : String(localized: "action.saving"))
                         .font(.headline)
                         .foregroundColor(AppColors.textPrimary)
                 }
@@ -193,6 +202,17 @@ struct MetadataView: View {
             // Ağır metadata işlemlerini arka planda çalıştır
             await loadMetadataAsync()
             isLoadingMetadata = false
+            // Eğer panoda geçerli veri varsa geri sayımı başlat
+            if MetadataClipboard.shared.hasValidContent {
+                clipboardRemainingSeconds = MetadataClipboard.shared.remainingSeconds
+                startClipboardTimer()
+            }
+        }
+        .onDisappear {
+            clipboardTimerTask?.cancel()
+            clipboardTimerTask = nil
+            geocodeTask?.cancel()
+            geocodeTask = nil
         }
         .sheet(isPresented: $showShareSheet) {
             if let data = modifiedData ?? Optional(imageData),
@@ -200,25 +220,25 @@ struct MetadataView: View {
                 ShareSheet(items: [image])
             }
         }
-        .alert("Tüm Metadata'yı Sil", isPresented: $showRemoveAllAlert) {
-            Button("İptal", role: .cancel) {}
-            Button("Tümünü Sil", role: .destructive) {
+        .alert(String(localized: "alert.remove_all.title"), isPresented: $showRemoveAllAlert) {
+            Button(String(localized: "action.cancel"), role: .cancel) {}
+            Button(String(localized: "alert.remove_all.button"), role: .destructive) {
                 removeAllMetadata()
             }
         } message: {
-            Text("Tüm metadata bilgileri kalıcı olarak silinecek. Devam etmek istiyor musunuz?")
+            Text(String(localized: "alert.remove_all.message"))
         }
-        .alert("GPS Verisini Sil", isPresented: $showRemoveGPSAlert) {
-            Button("İptal", role: .cancel) {}
-            Button("Sil", role: .destructive) {
+        .alert(String(localized: "alert.remove_gps.title"), isPresented: $showRemoveGPSAlert) {
+            Button(String(localized: "action.cancel"), role: .cancel) {}
+            Button(String(localized: "action.delete"), role: .destructive) {
                 removeGPSData()
             }
         } message: {
-            Text("Konum bilgileri kalıcı olarak silinecek. Devam etmek istiyor musunuz?")
+            Text(String(localized: "alert.remove_gps.message"))
         }
-        .alert("Galeriye Kaydet", isPresented: $showSaveConfirmation) {
-            Button("İptal", role: .cancel) {}
-            Button("Kaydet") {
+        .alert(String(localized: "alert.save.title"), isPresented: $showSaveConfirmation) {
+            Button(String(localized: "action.cancel"), role: .cancel) {}
+            Button(String(localized: "action.save")) {
                 adManager.showAd {
                     Task {
                         // Düzenleme modundaysa önce kapat
@@ -235,10 +255,10 @@ struct MetadataView: View {
                 }
             }
         } message: {
-            Text("Orijinal görsel galeriden silinecek ve yeni metadata bilgileri ile tekrar kaydedilecek. Devam etmek istiyor musunuz?")
+            Text(String(localized: "alert.save.message"))
         }
-        .alert("Hata", isPresented: $showSaveError) {
-            Button("Tamam", role: .cancel) {}
+        .alert(String(localized: "alert.error.title"), isPresented: $showSaveError) {
+            Button(String(localized: "alert.ok"), role: .cancel) {}
         } message: {
             Text(saveErrorMessage)
         }
@@ -372,7 +392,7 @@ struct MetadataView: View {
             Button {
                 showSaveConfirmation = true
             } label: {
-                Text("Kaydet")
+                Text(String(localized: "action.save"))
                     .font(.subheadline)
                     .fontWeight(.semibold)
                     .foregroundColor(modifiedData != nil ? AppColors.background : AppColors.textPrimary)
@@ -392,9 +412,9 @@ struct MetadataView: View {
                 if isEditMode {
                     // 1. Önce klavyeyi kapat → focus kaybı → BufferedTextField localText'i commit eder
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    // 2. Bir sonraki RunLoop tick'inde edit modunu kapat
-                    //    Bu sayede focus onChange tetiklenir ve tüm pending değerler editedValues'a yazılır
-                    DispatchQueue.main.async {
+                    // Bir sonraki RunLoop tick'inde edit modunu kapat
+                    // Bu sayede focus onChange tetiklenir ve tüm pending değerler editedValues'a yazılır
+                    Task { @MainActor in
                         withAnimation(.easeInOut(duration: 0.2)) {
                             isEditMode = false
                         }
@@ -406,7 +426,7 @@ struct MetadataView: View {
                     }
                 }
             } label: {
-                Text(isEditMode ? "Bitti" : "Düzenle")
+                Text(isEditMode ? String(localized: "action.done") : String(localized: "action.edit"))
                     .font(.subheadline)
                     .fontWeight(.semibold)
                     .foregroundColor(isEditMode ? AppColors.background : AppColors.textPrimary)
@@ -426,7 +446,7 @@ struct MetadataView: View {
                 Button {
                     showShareSheet = true
                 } label: {
-                    Label("Görseli Paylaş", systemImage: "square.and.arrow.up")
+                    Label(String(localized: "action.share_image"), systemImage: "square.and.arrow.up")
                 }
 
                 Divider()
@@ -434,13 +454,13 @@ struct MetadataView: View {
                 Button(role: .destructive) {
                     showRemoveGPSAlert = true
                 } label: {
-                    Label("GPS Verisini Sil", systemImage: "location.slash")
+                    Label(String(localized: "action.remove_gps"), systemImage: "location.slash")
                 }
 
                 Button(role: .destructive) {
                     showRemoveAllAlert = true
                 } label: {
-                    Label("Tüm Metadata'yı Sil", systemImage: "trash")
+                    Label(String(localized: "action.remove_all_meta"), systemImage: "trash")
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -485,6 +505,8 @@ struct MetadataView: View {
         .padding(.horizontal, 20)
         .padding(.bottom, 24)
         .onChange(of: modifiedData) { _, _ in updateCachedPreviewImage() }
+        .onChange(of: deletedItemIDs) { _, _ in recomputeGroupedItems() }
+        .onChange(of: metadataItems)  { _, _ in recomputeGroupedItems() }
         .onAppear { updateCachedPreviewImage() }
     }
 
@@ -529,17 +551,17 @@ struct MetadataView: View {
                 .padding(.bottom, 12)
 
             VStack(spacing: 0) {
-                iptcRow(title: "Yazar", text: iptcBinding($iptcAuthor))
+                iptcRow(title: String(localized: "iptc.author"),      text: iptcBinding($iptcAuthor))
                 AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                iptcRow(title: "Başlık", text: iptcBinding($iptcTitle))
+                iptcRow(title: String(localized: "iptc.title"),       text: iptcBinding($iptcTitle))
                 AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                iptcRow(title: "Açıklama", text: iptcBinding($iptcDescription))
+                iptcRow(title: String(localized: "iptc.description"), text: iptcBinding($iptcDescription))
                 AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                iptcRow(title: "Yorum", text: iptcBinding($iptcComment))
+                iptcRow(title: String(localized: "iptc.comment"),     text: iptcBinding($iptcComment))
                 AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                iptcRow(title: "Anahtar Kelimeler", text: iptcBinding($iptcKeywords))
+                iptcRow(title: String(localized: "iptc.keywords"),    text: iptcBinding($iptcKeywords))
                 AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                iptcRow(title: "Telif Hakkı", text: iptcBinding($iptcCopyright))
+                iptcRow(title: String(localized: "iptc.copyright"),   text: iptcBinding($iptcCopyright))
             }
             .background(AppColors.cardBackground)
             .cornerRadius(16)
@@ -647,13 +669,15 @@ struct MetadataView: View {
             onCopy: {
                 UIPasteboard.general.string = editedValues[item.id] ?? item.value
                 showCopiedToast = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { showCopiedToast = false }
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    showCopiedToast = false
+                }
             },
             onDelete: {
                 withAnimation {
                     deletedItemIDs.insert(item.id)
                     hasUnsavedChanges = true
-                    recomputeGroupedItems()
                 }
             }
         )
@@ -663,7 +687,7 @@ struct MetadataView: View {
     @ViewBuilder
     private func gpsSection() -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("GPS")
+            Text(String(localized: "gps.category"))
                 .font(.subheadline)
                 .fontWeight(.semibold)
                 .foregroundColor(AppColors.accent)
@@ -672,11 +696,11 @@ struct MetadataView: View {
                 .padding(.bottom, 12)
 
             VStack(spacing: 0) {
-                customReadOnlyRow(title: "Konum", value: gpsAddress ?? formattedLatLong())
+                customReadOnlyRow(title: String(localized: "gps.location"), value: gpsAddress ?? formattedLatLong())
                 AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
                 if isEditMode {
                     // Editable decimal fields
-                    editableRow(title: "Enlem", text: $gpsLatText, onCommit: {
+                    editableRow(title: String(localized: "gps.latitude"), text: $gpsLatText, onCommit: {
                         gpsLatitude = parseDoubleSmart(gpsLatText)
                         if let lat = gpsLatitude, let lon = gpsLongitude {
                             gpsRegion.center = CLLocationCoordinate2D(latitude: lat, longitude: lon)
@@ -685,7 +709,7 @@ struct MetadataView: View {
                         hasUnsavedChanges = true
                     })
                     AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                    editableRow(title: "Boylam", text: $gpsLonText, onCommit: {
+                    editableRow(title: String(localized: "gps.longitude"), text: $gpsLonText, onCommit: {
                         gpsLongitude = parseDoubleSmart(gpsLonText)
                         if let lat = gpsLatitude, let lon = gpsLongitude {
                             gpsRegion.center = CLLocationCoordinate2D(latitude: lat, longitude: lon)
@@ -694,29 +718,29 @@ struct MetadataView: View {
                         hasUnsavedChanges = true
                     })
                     AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                    customReadOnlyRow(title: "Enlem (DMS)", value: formattedDMS(gpsLatitude, isLat: true))
+                    customReadOnlyRow(title: String(localized: "gps.latitude_dms"), value: formattedDMS(gpsLatitude, isLat: true))
                     AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                    customReadOnlyRow(title: "Boylam (DMS)", value: formattedDMS(gpsLongitude, isLat: false))
+                    customReadOnlyRow(title: String(localized: "gps.longitude_dms"), value: formattedDMS(gpsLongitude, isLat: false))
                     AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                    editableRow(title: "Rakım", text: $gpsAltText, onCommit: {
+                    editableRow(title: String(localized: "gps.altitude"), text: $gpsAltText, onCommit: {
                         gpsAltitude = parseDoubleSmart(gpsAltText)
                     })
                     AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                    editableRow(title: "Yön", text: $gpsHeadingText, onCommit: {
+                    editableRow(title: String(localized: "gps.heading"), text: $gpsHeadingText, onCommit: {
                         gpsHeading = parseDoubleSmart(gpsHeadingText)
                     })
                 } else {
-                    editableBadgeRow(title: "Enlem", value: formattedDecimal(gpsLatitude))
+                    editableBadgeRow(title: String(localized: "gps.latitude"),     value: formattedDecimal(gpsLatitude))
                     AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                    editableBadgeRow(title: "Boylam", value: formattedDecimal(gpsLongitude))
+                    editableBadgeRow(title: String(localized: "gps.longitude"),    value: formattedDecimal(gpsLongitude))
                     AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                    customReadOnlyRow(title: "Enlem (DMS)", value: formattedDMS(gpsLatitude, isLat: true))
+                    customReadOnlyRow(title: String(localized: "gps.latitude_dms"),  value: formattedDMS(gpsLatitude, isLat: true))
                     AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                    customReadOnlyRow(title: "Boylam (DMS)", value: formattedDMS(gpsLongitude, isLat: false))
+                    customReadOnlyRow(title: String(localized: "gps.longitude_dms"), value: formattedDMS(gpsLongitude, isLat: false))
                     AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                    editableBadgeRow(title: "Rakım", value: formattedAltitude())
+                    editableBadgeRow(title: String(localized: "gps.altitude"),     value: formattedAltitude())
                     AppColors.separator.frame(height: 0.5).padding(.horizontal, 20)
-                    editableBadgeRow(title: "Yön", value: formattedHeading())
+                    editableBadgeRow(title: String(localized: "gps.heading"),      value: formattedHeading())
                 }
 
                 // Map preview
@@ -757,7 +781,7 @@ struct MetadataView: View {
                                     Image(systemName: "mappin.and.ellipse")
                                         .font(.caption)
                                         .fontWeight(.semibold)
-                                    Text("Konumu Düzenle")
+                                    Text(String(localized: "gps.edit_location"))
                                         .font(.caption)
                                         .fontWeight(.semibold)
                                 }
@@ -792,7 +816,7 @@ struct MetadataView: View {
                     Button(role: .destructive) {
                         showRemoveGPSAlert = true
                     } label: {
-                        Text("Konumu Kaldır")
+                        Text(String(localized: "gps.remove"))
                             .font(.subheadline)
                             .fontWeight(.semibold)
                             .frame(maxWidth: .infinity)
@@ -873,23 +897,22 @@ struct MetadataView: View {
     // Shared geocoder & debounce timer
     private static let sharedGeocoder = CLGeocoder()
 
-    @State private var geocodeWorkItem: DispatchWorkItem?
+    @State private var geocodeTask: Task<Void, Never>?
 
     private func reverseGeocode(lat: Double, lon: Double) {
-        geocodeWorkItem?.cancel()
-
-        let workItem = DispatchWorkItem { [self] in
+        geocodeTask?.cancel()
+        geocodeTask = Task {
+            // 0.5s debounce — hızlı sürükleme sırasında çok fazla istek gönderilmesini önler
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
             let geocoder = Self.sharedGeocoder
             geocoder.cancelGeocode()
-            geocoder.reverseGeocodeLocation(CLLocation(latitude: lat, longitude: lon)) { placemarks, _ in
-                if let p = placemarks?.first {
-                    let parts = [p.subLocality, p.locality, p.administrativeArea, p.country].compactMap { $0 }
-                    if !parts.isEmpty { gpsAddress = parts.joined(separator: ", ") }
-                }
-            }
+            let location = CLLocation(latitude: lat, longitude: lon)
+            let placemarks = try? await geocoder.reverseGeocodeLocation(location)
+            guard !Task.isCancelled, let p = placemarks?.first else { return }
+            let parts = [p.subLocality, p.locality, p.administrativeArea, p.country].compactMap { $0 }
+            if !parts.isEmpty { gpsAddress = parts.joined(separator: ", ") }
         }
-        geocodeWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: workItem)
     }
 
     private func updateAddressForCurrentCoordinate() {
@@ -1030,7 +1053,7 @@ struct MetadataView: View {
                     Spacer()
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill")
-                        Text("Galeriye kaydedildi!")
+                        Text(String(localized: "toast.saved_to_gallery"))
                     }
                     .font(.subheadline)
                     .fontWeight(.medium)
@@ -1049,7 +1072,7 @@ struct MetadataView: View {
                     Spacer()
                     HStack(spacing: 8) {
                         Image(systemName: "doc.on.doc.fill")
-                        Text("Panoya kopyalandı!")
+                        Text(String(localized: "toast.copied_to_clipboard"))
                     }
                     .font(.subheadline)
                     .fontWeight(.medium)
@@ -1068,35 +1091,109 @@ struct MetadataView: View {
     }
 
     // MARK: - IPTC Copy/Paste Helpers
+
     private func copyAllMetadataToClipboard() {
-        // Build a simple JSON-like string for clipboard
-        let dict: [String: String] = [
-            "author": iptcAuthor,
-            "title": iptcTitle,
-            "description": iptcDescription,
-            "comment": iptcComment,
-            "keywords": iptcKeywords,
-            "copyright": iptcCopyright
-        ]
-        if let data = try? JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted]),
-           let str = String(data: data, encoding: .utf8) {
-            UIPasteboard.general.string = str
-            showCopiedToast = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { showCopiedToast = false }
+        // Tüm aktif metadata item'larını displayName → value olarak sakla
+        let exifSnapshot: [String: String] = metadataItems
+            .filter { !deletedItemIDs.contains($0.id) }
+            .reduce(into: [:]) { dict, item in
+                dict[item.displayName] = editedValues[item.id] ?? item.value
+            }
+
+        let payload = MetadataPayload(
+            author: iptcAuthor,
+            title: iptcTitle,
+            description: iptcDescription,
+            comment: iptcComment,
+            keywords: iptcKeywords,
+            copyright: iptcCopyright,
+            latitude: gpsLatitude,
+            longitude: gpsLongitude,
+            altitude: gpsAltitude,
+            heading: gpsHeading,
+            exifItems: exifSnapshot
+        )
+        MetadataClipboard.shared.store(payload)
+        clipboardRemainingSeconds = MetadataClipboard.shared.remainingSeconds
+        startClipboardTimer()
+        showCopiedToast = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            showCopiedToast = false
         }
     }
 
     private func pasteMetadataFromClipboard() {
-        guard let str = UIPasteboard.general.string,
-              let data = str.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        iptcAuthor = json["author"] as? String ?? iptcAuthor
-        iptcTitle = json["title"] as? String ?? iptcTitle
-        iptcDescription = json["description"] as? String ?? iptcDescription
-        iptcComment = json["comment"] as? String ?? iptcComment
-        iptcKeywords = json["keywords"] as? String ?? iptcKeywords
-        iptcCopyright = json["copyright"] as? String ?? iptcCopyright
+        guard let payload = MetadataClipboard.shared.payload,
+              MetadataClipboard.shared.hasValidContent else { return }
+
+        // 1. IPTC alanlarını yaz
+        if !payload.author.isEmpty      { iptcAuthor      = payload.author }
+        if !payload.title.isEmpty       { iptcTitle       = payload.title }
+        if !payload.description.isEmpty { iptcDescription = payload.description }
+        if !payload.comment.isEmpty     { iptcComment     = payload.comment }
+        if !payload.keywords.isEmpty    { iptcKeywords    = payload.keywords }
+        if !payload.copyright.isEmpty   { iptcCopyright   = payload.copyright }
+
+        // 2. GPS alanlarını yaz
+        if let lat = payload.latitude  {
+            gpsLatitude = lat
+            gpsLatText  = String(format: "%.6f", lat)
+        }
+        if let lon = payload.longitude {
+            gpsLongitude = lon
+            gpsLonText   = String(format: "%.6f", lon)
+        }
+        if let alt = payload.altitude  {
+            gpsAltitude = alt
+            gpsAltText  = String(format: "%.1f", alt)
+        }
+        if let hdg = payload.heading   {
+            gpsHeading     = hdg
+            gpsHeadingText = String(format: "%.1f", hdg)
+        }
+        // GPS bölgesi de güncelle
+        if let lat = payload.latitude, let lon = payload.longitude {
+            gpsRegion = MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+                span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
+            )
+        }
+
+        // 3. EXIF item'larını displayName eşleşmesiyle editedValues'a yaz
+        // (Yeni fotoğrafın metadataItems listesindeki item'larla eşleştir)
+        if !payload.exifItems.isEmpty {
+            for item in metadataItems where !deletedItemIDs.contains(item.id) {
+                if let pastedValue = payload.exifItems[item.displayName],
+                   !pastedValue.isEmpty {
+                    editedValues[item.id] = pastedValue
+                }
+            }
+        }
+
         hasUnsavedChanges = true
+    }
+
+    /// Geri sayım label'ı: "4:32" formatı
+    private func remainingTimeLabel(_ seconds: TimeInterval) -> String {
+        let m = Int(seconds) / 60
+        let s = Int(seconds) % 60
+        return String(format: "%d:%02d", m, s)
+    }
+
+    /// Her saniye `clipboardRemainingSeconds`'ı günceller.
+    private func startClipboardTimer() {
+        clipboardTimerTask?.cancel()
+        clipboardTimerTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { break }
+                await MainActor.run {
+                    clipboardRemainingSeconds = MetadataClipboard.shared.remainingSeconds
+                }
+                if clipboardRemainingSeconds <= 0 { break }
+            }
+        }
     }
 
 
@@ -1150,9 +1247,7 @@ struct MetadataView: View {
     }
 
     private func loadMetadata() {
-        let data = modifiedData ?? imageData
-        metadataItems = MetadataService.extractMetadataItems(from: data, fileName: fileName)
-        initializeIPTCFields()
+        // Bu fonksiyon kullanılmıyor — loadMetadataAsync() kullan
     }
 
     /// Collect current pending edits into modification/removal arrays
@@ -1179,49 +1274,9 @@ struct MetadataView: View {
                 modifications.append((key: key, dictionaryKey: dictKey, value: value))
             }
         }
-        appendIfNeeded("iptc.author", value: iptcAuthor)
-        appendIfNeeded("iptc.title", value: iptcTitle)
-        appendIfNeeded("iptc.description", value: iptcDescription)
-        appendIfNeeded("iptc.comment", value: iptcComment)
-        appendIfNeeded("iptc.keywords", value: iptcKeywords)
-        appendIfNeeded("iptc.copyright", value: iptcCopyright)
-
-        // GPS artık collectPendingEdits üzerinden değil, applyGPS metodu ile yazılıyor
-        // (kCGImageProperty sabitlerinin gerçek string değerleri burada kullanılamaz)
+        // NOT: IPTC ve GPS doğru CGImage sabitleriyle applyEditsToDataAndWait içinde ayrıca uygulanır
 
         return (modifications, removals)
-    }
-
-    /// Apply pending edits to data in background, update UI when done (fire-and-forget)
-    private func applyEditsToData() {
-        isSaving = true
-        let currentData = modifiedData ?? imageData
-        let (modifications, removals) = collectPendingEdits()
-        let fn = fileName
-
-        Task.detached(priority: .userInitiated) {
-            var newData: Data?
-            if !modifications.isEmpty || !removals.isEmpty {
-                newData = MetadataService.applyBatchModifications(to: currentData, modifications: modifications, removals: removals)
-            }
-            let finalData = newData ?? currentData
-            let refreshedItems = MetadataService.extractMetadataItems(from: finalData, fileName: fn)
-
-            await MainActor.run {
-                if newData != nil {
-                    modifiedData = finalData
-                }
-                metadataItems = refreshedItems
-                initializeIPTCFields()
-                editedValues.removeAll()
-                deletedItemIDs.removeAll()
-                hasUnsavedChanges = false
-                isEditMode = false
-                isSaving = false
-                updateCachedFileSize()
-                recomputeGroupedItems()
-            }
-        }
     }
 
     /// Apply pending edits and wait until complete (used before gallery save)
@@ -1229,22 +1284,44 @@ struct MetadataView: View {
         let currentData = modifiedData ?? imageData
         let (modifications, removals) = collectPendingEdits()
         let fn = fileName
-        let lat = gpsLatitude
-        let lon = gpsLongitude
-        let alt = gpsAltitude
+        let lat     = gpsLatitude
+        let lon     = gpsLongitude
+        let alt     = gpsAltitude
         let heading = gpsHeading
+        let author      = iptcAuthor.isEmpty      ? nil : iptcAuthor
+        let title       = iptcTitle.isEmpty       ? nil : iptcTitle
+        let desc        = iptcDescription.isEmpty  ? nil : iptcDescription
+        let comment     = iptcComment.isEmpty     ? nil : iptcComment
+        let keywords    = iptcKeywords.isEmpty    ? nil : iptcKeywords
+        let copyright   = iptcCopyright.isEmpty   ? nil : iptcCopyright
 
         let result: (data: Data?, items: [MetadataItem]) = await Task.detached(priority: .userInitiated) {
             var workingData = currentData
 
-            // 1. Önce diğer metadata değişikliklerini uygula
+            // 1. EXIF / TIFF genel değişiklikleri
             if !modifications.isEmpty || !removals.isEmpty {
-                if let updated = MetadataService.applyBatchModifications(to: workingData, modifications: modifications, removals: removals) {
-                    workingData = updated
-                }
+                if let updated = MetadataService.applyBatchModifications(
+                    to: workingData,
+                    modifications: modifications,
+                    removals: removals
+                ) { workingData = updated }
             }
 
-            // 2. GPS'i doğru CGImage sabitleriyle yaz
+            // 2. IPTC — doğru CGImage sabitleriyle yaz
+            if author != nil || title != nil || desc != nil ||
+               comment != nil || keywords != nil || copyright != nil {
+                if let updated = MetadataService.applyIPTC(
+                    to: workingData,
+                    author: author,
+                    title: title,
+                    description: desc,
+                    comment: comment,
+                    keywords: keywords,
+                    copyright: copyright
+                ) { workingData = updated }
+            }
+
+            // 3. GPS — doğru CGImage sabitleriyle yaz
             if lat != nil || lon != nil {
                 if let updated = MetadataService.applyGPS(
                     to: workingData,
@@ -1252,18 +1329,14 @@ struct MetadataView: View {
                     longitude: lon,
                     altitude: alt,
                     heading: heading
-                ) {
-                    workingData = updated
-                }
+                ) { workingData = updated }
             }
 
             let refreshedItems = MetadataService.extractMetadataItems(from: workingData, fileName: fn)
             return (workingData == currentData ? nil : workingData, refreshedItems)
         }.value
 
-        if let data = result.data {
-            modifiedData = data
-        }
+        if let data = result.data { modifiedData = data }
         metadataItems = result.items
         initializeIPTCFields()
         editedValues.removeAll()
@@ -1297,12 +1370,10 @@ struct MetadataView: View {
 
             // Show success
             showSavedToast = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
                 showSavedToast = false
-            }
-
-            // Dismiss back to home after short delay
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                try? await Task.sleep(for: .seconds(0.5))
                 dismiss()
             }
 

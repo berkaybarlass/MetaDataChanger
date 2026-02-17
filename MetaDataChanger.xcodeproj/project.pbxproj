@@ -9,11 +9,15 @@
 /* Begin PBXBuildFile section */
 		1070B23B2F431F4400FFFE90 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = 1070B23A2F431F4400FFFE90 /* GoogleMobileAds */; };
 		1070B23D2F432A2A00FFFE90 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1070B23C2F432A2900FFFE90 /* AppDelegate.swift */; };
+		1087DEC22F44549D00215B57 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 1087DEC12F44549D00215B57 /* Localizable.xcstrings */; };
+		1087DEC42F4457D100215B57 /* MetadataClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1087DEC32F4457D100215B57 /* MetadataClipboard.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		1070B1E72F430FEF00FFFE90 /* MetaDataChanger.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MetaDataChanger.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1070B23C2F432A2900FFFE90 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		1087DEC12F44549D00215B57 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		1087DEC32F4457D100215B57 /* MetadataClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataClipboard.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -55,6 +59,8 @@
 				1070B1E92F430FEF00FFFE90 /* MetaDataChanger */,
 				1070B1E82F430FEF00FFFE90 /* Products */,
 				1070B23C2F432A2900FFFE90 /* AppDelegate.swift */,
+				1087DEC12F44549D00215B57 /* Localizable.xcstrings */,
+				1087DEC32F4457D100215B57 /* MetadataClipboard.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -113,6 +119,7 @@
 			knownRegions = (
 				en,
 				Base,
+				tr,
 			);
 			mainGroup = 1070B1DE2F430FEF00FFFE90;
 			minimizedProjectReferenceProxies = 1;
@@ -134,6 +141,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1087DEC22F44549D00215B57 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -144,6 +152,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1087DEC42F4457D100215B57 /* MetadataClipboard.swift in Sources */,
 				1070B23D2F432A2A00FFFE90 /* AppDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -211,6 +220,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
 			name = Debug;
@@ -268,6 +278,7 @@
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;

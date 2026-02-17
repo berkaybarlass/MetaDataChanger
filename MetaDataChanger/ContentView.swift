@@ -41,31 +41,28 @@ struct ContentView: View {
                 HomeView()
                     .tabItem {
                         Image(systemName: "house.fill")
-                        Text("Home")
+                        Text(String(localized: "tab.home"))
                     }
                     .tag(0)
 
-                ProfileView()
+                packagesTab
                     .tabItem {
-                        Image(systemName: "person.fill")
-                        Text("Profile")
+                        Image(systemName: "shippingbox.fill")
+                        Text(String(localized: "tab.packages"))
                     }
                     .tag(1)
             }
 
-            // Banner reklam — TabBar'ın hemen üstünde
-            VStack(spacing: 0) {
-                Spacer()
-                BannerAdView(adUnitID: AdUnitIDs.banner)
-                    .frame(
-                        width: UIScreen.main.bounds.width,
-                        height: 50
-                    )
-                    .background(AppColors.tabBarBackground)
-                    // TabBar yüksekliği kadar boşluk bırak
-                    .padding(.bottom, tabBarHeight)
+            // Banner reklam — TabBar'ın hemen üstünde (sadece Home tab'ında göster)
+            if selectedTab == 0 {
+                VStack(spacing: 0) {
+                    Spacer()
+                    homeBanner
+                        .background(AppColors.tabBarBackground)
+                        .padding(.bottom, tabBarHeight)
+                }
+                .ignoresSafeArea(edges: .bottom)
             }
-            .ignoresSafeArea(edges: .bottom)
         }
     }
 
@@ -74,6 +71,20 @@ struct ContentView: View {
         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
               let window = windowScene.windows.first else { return 49 }
         return window.safeAreaInsets.bottom + 49
+    }
+
+    /// ProfileView'ı net View tipine sarar — TabView içi init() belirsizliğini önler
+    @ViewBuilder
+    private var packagesTab: some View {
+        ProfileView()
+    }
+
+    /// BannerAdView'ı net View tipine sarar — #if ADS_ENABLED tip çakışmasını önler
+    @ViewBuilder
+    private var homeBanner: some View {
+        BannerAdView(adUnitID: AdUnitIDs.banner)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
     }
 }
 

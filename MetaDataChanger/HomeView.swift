@@ -69,7 +69,7 @@ struct HomeView: View {
                     .foregroundColor(AppColors.accent)
                     .tracking(2)
 
-                Text("Hello!")
+                Text(String(localized: "home.greeting"))
                     .font(.system(size: 32, weight: .bold))
                     .foregroundColor(AppColors.textPrimary)
             }
@@ -111,12 +111,12 @@ struct HomeView: View {
                             .foregroundColor(AppColors.accent)
                             .padding(.top, 20)
 
-                        Text("No image selected")
+                        Text(String(localized: "home.no_image"))
                             .font(.title3)
                             .fontWeight(.semibold)
                             .foregroundColor(AppColors.textPrimary)
 
-                        Text("Upload a photo to proceed")
+                        Text(String(localized: "home.upload_prompt"))
                             .font(.subheadline)
                             .foregroundColor(AppColors.textSecondary)
                             .padding(.bottom, 8)
@@ -198,7 +198,7 @@ struct HomeView: View {
     // MARK: - Why Section
     private var whySection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("WHY EXIF STUDIO?")
+            Text(String(localized: "home.why_title"))
                 .font(.caption)
                 .fontWeight(.semibold)
                 .foregroundColor(AppColors.accent)
@@ -207,20 +207,20 @@ struct HomeView: View {
 
             InfoCard(
                 icon: "shield.checkered",
-                title: "Protect your privacy",
-                description: "Clear your location and device information before sharing on social media."
+                title: String(localized: "home.privacy_title"),
+                description: String(localized: "home.privacy_desc")
             )
 
             InfoCard(
                 icon: "info.circle.fill",
-                title: "What is metadata?",
-                description: "Digital signatures that include when, where, and with what settings the photo was taken."
+                title: String(localized: "home.meta_title"),
+                description: String(localized: "home.meta_desc")
             )
 
             InfoCard(
                 icon: "wand.and.stars",
-                title: "Quick Editing",
-                description: "Update the date, time, and copyright information with a single tap."
+                title: String(localized: "home.edit_title"),
+                description: String(localized: "home.edit_desc")
             )
         }
     }

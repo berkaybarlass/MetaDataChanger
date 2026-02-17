@@ -50,7 +50,7 @@ struct SplashScreenView: View {
                         .opacity(titleOpacity)
 
                     // Alt yazı
-                    Text("Hoşgeldiniz")
+                    Text(String(localized: "splash.welcome"))
                         .font(.system(size: 16, weight: .medium))
                         .foregroundColor(AppColors.accent)
                         .tracking(1.5)

@@ -25,6 +25,11 @@ class InterstitialAdManager: NSObject {
 
     private var sdkInitialized = false
 
+    // Sonsuz retry'ı önlemek için: max 3 deneme, denemeler arası süre katlanır
+    private var retryCount = 0
+    private static let maxRetryCount = 3
+    private var retryTask: Task<Void, Never>?
+
     override init() {
         super.init()
     }
@@ -49,18 +54,39 @@ class InterstitialAdManager: NSObject {
             with: AdUnitIDs.interstitial,
             request: Request()
         ) { [weak self] ad, error in
-            self?.isLoading = false
+            guard let self else { return }
+            self.isLoading = false
             if let error = error {
+                #if DEBUG
                 print("❌ Interstitial ad yüklenemedi: \(error.localizedDescription)")
-                // Yükleme başarısız olursa 3 sn sonra tekrar dene
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                    self?.loadAd()
-                }
+                #endif
+                self.scheduleRetryIfNeeded()
                 return
             }
-            self?.interstitialAd = ad
-            self?.interstitialAd?.fullScreenContentDelegate = self
+            self.retryCount = 0
+            self.interstitialAd = ad
+            self.interstitialAd?.fullScreenContentDelegate = self
+            #if DEBUG
             print("✅ Interstitial ad hazır")
+            #endif
+        }
+    }
+
+    /// Exponential backoff retry: 3s → 6s → 12s, max 3 deneme
+    private func scheduleRetryIfNeeded() {
+        guard retryCount < Self.maxRetryCount else {
+            #if DEBUG
+            print("⚠️ Ad retry limiti aşıldı, daha fazla denenmeyecek.")
+            #endif
+            return
+        }
+        retryCount += 1
+        let delay: TimeInterval = pow(2.0, Double(retryCount)) * 1.5  // 3s, 6s, 12s
+        retryTask?.cancel()
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            await MainActor.run { self?.loadAd() }
         }
     }
 
@@ -79,7 +105,8 @@ class InterstitialAdManager: NSObject {
     private func loadAndShowAd(completion: @escaping () -> Void) {
         guard !isLoading else {
             // Zaten yükleniyor, biraz bekle sonra tekrar dene
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1.5))
                 guard let self else { completion(); return }
                 if let ad = self.interstitialAd, let rootVC = Self.getRootViewController() {
                     self.adDismissCompletion = completion
@@ -102,7 +129,9 @@ class InterstitialAdManager: NSObject {
             self.isLoading = false
 
             if let error = error {
-                print("❌ Interstitial ad yüklenemedi: \(error.localizedDescription)")
+                #if DEBUG
+                print("❌ Interstitial ad yüklenemedi (loadAndShow): \(error.localizedDescription)")
+                #endif
                 completion()
                 return
             }
@@ -110,7 +139,8 @@ class InterstitialAdManager: NSObject {
             self.interstitialAd = ad
             self.interstitialAd?.fullScreenContentDelegate = self
 
-            DispatchQueue.main.async {
+            Task { @MainActor [weak self] in
+                guard let self else { completion(); return }
                 if let ad = self.interstitialAd, let rootVC = Self.getRootViewController() {
                     self.adDismissCompletion = completion
                     ad.present(from: rootVC)
@@ -146,6 +176,7 @@ extension InterstitialAdManager: FullScreenContentDelegate {
             interstitialAd = nil
             adDismissCompletion?()
             adDismissCompletion = nil
+            retryCount = 0
             loadAd()
         }
     }
@@ -155,6 +186,7 @@ extension InterstitialAdManager: FullScreenContentDelegate {
             interstitialAd = nil
             adDismissCompletion?()
             adDismissCompletion = nil
+            retryCount = 0
             loadAd()
         }
     }
@@ -169,7 +201,7 @@ struct BannerAdView: UIViewRepresentable {
     let adUnitID: String
 
     func makeUIView(context: Context) -> BannerView {
-        let banner = BannerView(adSize: currentOrientationAnchoredAdaptiveBanner(width: UIScreen.main.bounds.width))
+        let banner = BannerView(adSize: largeAnchoredAdaptiveBanner(width: UIScreen.main.bounds.width))
         banner.adUnitID = adUnitID
         banner.rootViewController = Self.getRootViewController()
         banner.load(Request())

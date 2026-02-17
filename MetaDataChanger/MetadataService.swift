@@ -177,7 +177,10 @@ class MetadataService {
         }
 
         // ─── Kamera (TIFF) ───
-        if let tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] {
+        // TIFF dictionary bir kez parse edilip hem Kamera hem Telif bölümünde kullanılır
+        let tiffDict = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any]
+
+        if let tiff = tiffDict {
             let dict = kCGImagePropertyTIFFDictionary as String
 
             if let make = tiff[kCGImagePropertyTIFFMake as String] {
@@ -195,7 +198,7 @@ class MetadataService {
         }
 
         // ─── Telif ───
-        if let tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] {
+        if let tiff = tiffDict {
             let dict = kCGImagePropertyTIFFDictionary as String
 
             if let artist = tiff[kCGImagePropertyTIFFArtist as String] {
@@ -265,32 +268,75 @@ class MetadataService {
         var gpsDictionary = mutableProperties[kCGImagePropertyGPSDictionary as String] as? [String: Any] ?? [:]
 
         if let lat = latitude {
-            gpsDictionary[kCGImagePropertyGPSLatitude as String] = abs(lat)
+            gpsDictionary[kCGImagePropertyGPSLatitude as String]    = abs(lat)
             gpsDictionary[kCGImagePropertyGPSLatitudeRef as String] = lat >= 0 ? "N" : "S"
         }
         if let lon = longitude {
-            gpsDictionary[kCGImagePropertyGPSLongitude as String] = abs(lon)
+            gpsDictionary[kCGImagePropertyGPSLongitude as String]    = abs(lon)
             gpsDictionary[kCGImagePropertyGPSLongitudeRef as String] = lon >= 0 ? "E" : "W"
         }
         if let alt = altitude {
-            gpsDictionary[kCGImagePropertyGPSAltitude as String] = abs(alt)
+            gpsDictionary[kCGImagePropertyGPSAltitude as String]    = abs(alt)
             gpsDictionary[kCGImagePropertyGPSAltitudeRef as String] = alt < 0 ? 1 : 0
         }
         if let heading = heading {
-            gpsDictionary[kCGImagePropertyGPSImgDirection as String] = heading
+            gpsDictionary[kCGImagePropertyGPSImgDirection as String]    = heading
             gpsDictionary[kCGImagePropertyGPSImgDirectionRef as String] = "T"
         }
 
         mutableProperties[kCGImagePropertyGPSDictionary as String] = gpsDictionary
 
         let mutableData = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(mutableData, uti, 1, nil) else {
-            return nil
-        }
+        guard let destination = CGImageDestinationCreateWithData(mutableData, uti, 1, nil) else { return nil }
         CGImageDestinationAddImageFromSource(destination, source, 0, mutableProperties as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else {
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return mutableData as Data
+    }
+
+    // MARK: - Apply IPTC to Data
+    nonisolated static func applyIPTC(
+        to data: Data,
+        author: String?,
+        title: String?,
+        description: String?,
+        comment: String?,
+        keywords: String?,
+        copyright: String?
+    ) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let uti = CGImageSourceGetType(source),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else {
             return nil
         }
+
+        var mutableProperties = properties
+        var tiffDict = mutableProperties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
+        var iptcDict = mutableProperties[kCGImagePropertyIPTCDictionary as String] as? [String: Any] ?? [:]
+        var exifDict = mutableProperties[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+
+        if let v = author,      !v.isEmpty { tiffDict[kCGImagePropertyTIFFArtist as String]            = v }
+        if let v = copyright,   !v.isEmpty { tiffDict[kCGImagePropertyTIFFCopyright as String]         = v }
+        if let v = description, !v.isEmpty {
+            tiffDict[kCGImagePropertyTIFFImageDescription as String]                                    = v
+            iptcDict[kCGImagePropertyIPTCCaptionAbstract as String]                                     = v
+        }
+        if let v = title,       !v.isEmpty { iptcDict[kCGImagePropertyIPTCObjectName as String]        = v }
+        if let v = keywords,    !v.isEmpty {
+            let kw = v.components(separatedBy: ",")
+                      .map { $0.trimmingCharacters(in: .whitespaces) }
+                      .filter { !$0.isEmpty }
+            iptcDict[kCGImagePropertyIPTCKeywords as String] = kw
+        }
+        if let v = comment,     !v.isEmpty { exifDict[kCGImagePropertyExifUserComment as String]       = v }
+
+        mutableProperties[kCGImagePropertyTIFFDictionary as String] = tiffDict
+        mutableProperties[kCGImagePropertyIPTCDictionary as String] = iptcDict
+        mutableProperties[kCGImagePropertyExifDictionary as String] = exifDict
+
+        let mutableData = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(mutableData, uti, 1, nil) else { return nil }
+        CGImageDestinationAddImageFromSource(destination, source, 0, mutableProperties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
         return mutableData as Data
     }
 

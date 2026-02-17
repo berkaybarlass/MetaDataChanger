@@ -20,12 +20,12 @@ struct SettingsView: View {
                     .font(.system(size: 56))
                     .foregroundColor(AppColors.textSecondary)
 
-                Text("Settings")
+                Text(String(localized: "settings.title"))
                     .font(.title2)
                     .fontWeight(.bold)
                     .foregroundColor(AppColors.textPrimary)
 
-                Text("The application settings will appear here.")
+                Text(String(localized: "settings.placeholder"))
                     .font(.subheadline)
                     .foregroundColor(AppColors.textSecondary)
                     .multilineTextAlignment(.center)
@@ -34,7 +34,7 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 40)
         }
-        .navigationTitle("Settings")
+        .navigationTitle(String(localized: "settings.title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(AppColors.background, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)

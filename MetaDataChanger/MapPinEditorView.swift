@@ -65,19 +65,19 @@ struct MapPinEditorView: View {
                     infoCard
                 }
             }
-            .navigationTitle("Konumu Düzenle")
+            .navigationTitle(String(localized: "map.editor_title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(AppColors.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("İptal") {
+                    Button(String(localized: "action.cancel")) {
                         dismiss()
                     }
                     .foregroundColor(AppColors.textSecondary)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Uygula") {
+                    Button(String(localized: "map.apply")) {
                         onConfirm(pinCoordinate)
                         dismiss()
                     }
@@ -134,7 +134,7 @@ struct MapPinEditorView: View {
                     .foregroundColor(AppColors.accent)
                     .font(.subheadline)
 
-                Text(address ?? "Konum seçiliyor...")
+                Text(address ?? String(localized: "map.selecting_location"))
                     .font(.subheadline)
                     .foregroundColor(address != nil ? AppColors.textPrimary : AppColors.textSecondary)
                     .lineLimit(2)
@@ -156,7 +156,7 @@ struct MapPinEditorView: View {
             HStack(spacing: 6) {
                 Image(systemName: "hand.tap")
                     .font(.caption2)
-                Text("Haritaya dokunarak pin'i taşıyın")
+                Text(String(localized: "map.hint"))
                     .font(.caption2)
             }
             .foregroundColor(AppColors.textSecondary)
