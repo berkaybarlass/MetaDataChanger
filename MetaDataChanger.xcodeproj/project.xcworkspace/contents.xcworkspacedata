@@ -5,9 +5,6 @@
       location = "self:">
    </FileRef>
    <FileRef
-      location = "group:Localizable.xcstrings">
-   </FileRef>
-   <FileRef
-      location = "group:L10n.swift">
+      location = "group:ADMOB_SETUP_GUIDE.md">
    </FileRef>
 </Workspace>

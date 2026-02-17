@@ -11,9 +11,21 @@ import GoogleMobileAds
 
 // MARK: - Ad Unit IDs
 enum AdUnitIDs {
-    // ⚠️ TEST ID'leri - Yayına almadan önce gerçek ID'lerle değiştirin!
-    static let interstitial = "ca-app-pub-3940256099942544/4411468910"  // Google test interstitial ID
-    static let banner       = "ca-app-pub-3940256099942544/2934735716"  // Google test banner ID
+    static let interstitial: String = {
+        #if STAGING_MODE || DEBUG_MODE
+        return "ca-app-pub-3940256099942544/4411468910"   // Google test interstitial ID
+        #else
+        return "ca-app-pub-3638271148641955/1390939729"   // Prod interstitial ID
+        #endif
+    }()
+
+    static let banner: String = {
+        #if STAGING_MODE || DEBUG_MODE
+        return "ca-app-pub-3940256099942544/2934735716"   // Google test banner ID
+        #else
+        return "ca-app-pub-3638271148641955/7857544640"   // Prod banner ID
+        #endif
+    }()
 }
 
 // MARK: - Interstitial Ad Manager

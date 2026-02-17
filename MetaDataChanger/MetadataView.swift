@@ -73,7 +73,12 @@ struct MetadataView: View {
     @Environment(InterstitialAdManager.self) private var adManager
 
     @State private var cachedGroupedItems: [(MetadataCategory, [MetadataItem])] = []
+    @State private var cachedGroupedItemsNoGPS: [(MetadataCategory, [MetadataItem])] = []
     @State private var cachedFileSize: String = ""
+
+    @State private var regroupTask: Task<Void, Never>? = nil
+    @State private var lastPreviewDataSize: Int = -1
+    @State private var lastPreviewDataHash: Int = 0
 
     private func iptcBinding(_ field: Binding<String>) -> Binding<String> {
         Binding(
@@ -93,6 +98,17 @@ struct MetadataView: View {
         cachedGroupedItems = order.compactMap { cat in
             guard let items = grouped[cat], !items.isEmpty else { return nil }
             return (cat, items)
+        }
+        cachedGroupedItemsNoGPS = cachedGroupedItems.filter { $0.0 != .gps }
+    }
+    
+    private func scheduleRecomputeGroupedItems() {
+        regroupTask?.cancel()
+        regroupTask = Task { @MainActor in
+            // small debounce to coalesce rapid state changes
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+            recomputeGroupedItems()
         }
     }
 
@@ -160,7 +176,7 @@ struct MetadataView: View {
                         imagePreviewCard
 
                         // GPS Section rendered separately after Image Properties
-                        ForEach(cachedGroupedItems.filter { $0.0 != .gps }, id: \.0) { category, items in
+                        ForEach(cachedGroupedItemsNoGPS, id: \.0) { category, items in
                             metadataSection(category: category, items: items)
                             if category == .imageProperties {
                                 gpsSection()
@@ -198,6 +214,9 @@ struct MetadataView: View {
             }
         }
         .navigationBarHidden(true)
+        .onChange(of: modifiedData) { _, _ in updateCachedPreviewImage() }
+        .onChange(of: deletedItemIDs) { _, _ in scheduleRecomputeGroupedItems() }
+        .onChange(of: metadataItems)  { _, _ in scheduleRecomputeGroupedItems() }
         .task {
             // Ağır metadata işlemlerini arka planda çalıştır
             await loadMetadataAsync()
@@ -504,14 +523,17 @@ struct MetadataView: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 24)
-        .onChange(of: modifiedData) { _, _ in updateCachedPreviewImage() }
-        .onChange(of: deletedItemIDs) { _, _ in recomputeGroupedItems() }
-        .onChange(of: metadataItems)  { _, _ in recomputeGroupedItems() }
         .onAppear { updateCachedPreviewImage() }
     }
 
     private func updateCachedPreviewImage() {
         let data = modifiedData ?? imageData
+        let size = data.count
+        // Basit hash: boyut + ilk/son 8 byte XOR
+        let hash = size ^ (data.prefix(8).reduce(0) { $0 ^ Int($1) }) ^ (data.suffix(8).reduce(0) { $0 ^ Int($1) })
+        if hash == lastPreviewDataHash && size == lastPreviewDataSize { return }
+        lastPreviewDataSize = size
+        lastPreviewDataHash = hash
         Task.detached(priority: .userInitiated) {
             let image = Self.downsampledImage(from: data, maxPixelSize: 600)
             await MainActor.run {
@@ -681,6 +703,7 @@ struct MetadataView: View {
                 }
             }
         )
+        .equatable()
     }
 
     // MARK: - GPS Section
@@ -1023,26 +1046,24 @@ struct MetadataView: View {
                 .font(.subheadline)
                 .foregroundColor(AppColors.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(value)
+            Text(value.isEmpty ? "-" : value)
                 .font(.subheadline)
                 .foregroundColor(AppColors.textValue)
                 .multilineTextAlignment(.trailing)
                 .lineLimit(2)
+                .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
     }
 
-    private static let fileSizeFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        return formatter
-    }()
-
+    @MainActor
     private func updateCachedFileSize() {
         let bytes = (modifiedData ?? imageData).count
-        cachedFileSize = Self.fileSizeFormatter.string(fromByteCount: Int64(bytes))
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        cachedFileSize = formatter.string(fromByteCount: Int64(bytes))
     }
 
     // MARK: - Toast Overlay
@@ -1086,8 +1107,7 @@ struct MetadataView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: showSavedToast)
-        .animation(.easeInOut(duration: 0.3), value: showCopiedToast)
+        .animation(.easeInOut(duration: 0.3), value: showSavedToast || showCopiedToast)
     }
 
     // MARK: - IPTC Copy/Paste Helpers
@@ -1210,7 +1230,7 @@ struct MetadataView: View {
         await fetchGalleryFileNameIfAvailable()
         await parseGPSFromMetadata()
         updateCachedFileSize()
-        recomputeGroupedItems()
+        scheduleRecomputeGroupedItems()
     }
 
     private func initializeIPTCFields() {
@@ -1344,7 +1364,7 @@ struct MetadataView: View {
         hasUnsavedChanges = false
         isEditMode = false
         updateCachedFileSize()
-        recomputeGroupedItems()
+        recomputeGroupedItems() // zaten MainActor'dayız, debounce gerekmez
     }
 
     /// Save to gallery: delete original from photo library → save new image with updated metadata
@@ -1396,6 +1416,7 @@ struct MetadataView: View {
                     modifiedData = data
                 }
                 metadataItems = refreshedItems
+                // initializeIPTCFields eriştiği state'ler artık güncel — güvenle çağır
                 initializeIPTCFields()
                 editedValues.removeAll()
                 deletedItemIDs.removeAll()
@@ -1411,7 +1432,7 @@ struct MetadataView: View {
                 gpsAltText = ""
                 gpsHeadingText = ""
                 updateCachedFileSize()
-                recomputeGroupedItems()
+                recomputeGroupedItems() // debounce gerekmez — zaten Main Actor'dayız
             }
         }
     }
@@ -1443,7 +1464,7 @@ struct MetadataView: View {
                 gpsAltText = ""
                 gpsHeadingText = ""
                 updateCachedFileSize()
-                recomputeGroupedItems()
+                recomputeGroupedItems() // debounce gerekmez — zaten Main Actor'dayız
             }
         }
     }
@@ -1534,12 +1555,19 @@ struct DebouncedGPSTextField: View {
 }
 
 // MARK: - Row View
-struct MetadataRowView: View {
+struct MetadataRowView: View, Equatable {
     let item: MetadataItem
     let isEditMode: Bool
     @Binding var editedValue: String
     let onCopy: () -> Void
     let onDelete: () -> Void
+
+    static func == (lhs: MetadataRowView, rhs: MetadataRowView) -> Bool {
+        lhs.item.id == rhs.item.id &&
+        lhs.item.displayName == rhs.item.displayName &&
+        lhs.isEditMode == rhs.isEditMode &&
+        lhs.editedValue == rhs.editedValue
+    }
 
     var body: some View {
         HStack(spacing: 0) {
